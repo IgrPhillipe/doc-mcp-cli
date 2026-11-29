@@ -1,7 +1,5 @@
 # Doc MCP CLI
 
-[![CI](https://github.com/IgrPhillipe/doc-mcp-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/IgrPhillipe/doc-mcp-cli/actions/workflows/ci.yml)
-
 Command-line chat with Claude that reads and edits documents through a local Model Context Protocol (MCP) server. It shows MCP tools, resources and prompts working together in one small client and server.
 
 ## Features
@@ -18,7 +16,7 @@ Command-line chat with Claude that reads and edits documents through a local Mod
 
 ## Tech Stack
 - **Backend:** Python, Anthropic SDK, MCP Python SDK (MCPServer), prompt_toolkit, python-dotenv
-- **Tooling:** uv, Ruff, pytest, Pyright, GitHub Actions
+- **Tooling:** uv, Ruff, pytest, GitHub Actions
 
 ## Getting Started
 
@@ -51,7 +49,8 @@ Ask about a document with `@report.pdf`, or run a prompt with `/summarize_docume
 
 To attach more MCP servers, pass their scripts as arguments: `uv run main.py other_server.py`.
 
-### Tests and lint
+Run the tests and lint:
+
 ```bash
 uv run pytest
 uv run ruff check .
@@ -74,4 +73,4 @@ tests/           pytest suite for the server and the chat loop
 Study project for learning MCP. The documents live in an in-memory dictionary in `mcp_server.py`, so edits are lost when the server stops.
 
 ## License
-[MIT](LICENSE)
+MIT. See [LICENSE](LICENSE).
