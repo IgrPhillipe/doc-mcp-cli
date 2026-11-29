@@ -1,4 +1,5 @@
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.prompts import base
 from pydantic import Field
 
@@ -15,32 +16,46 @@ documents_db = {
 }
 
 
-@mcp.tool(
-    name="read_document",
-    description="Read a document",
-)
-def read_document(
-    document_id: str = Field(description="The ID of the document to read"),
-) -> str:
+def _document_for_tool(document_id: str) -> str:
     if document_id not in documents_db:
-        raise ValueError(f"Document {document_id} not found")
+        raise ToolError(f"Document {document_id} not found")
 
     return documents_db[document_id]
 
 
 @mcp.tool(
+    name="read_document",
+    description="Read the contents of a document and return it as a string.",
+)
+def read_document(
+    document_id: str = Field(description="The ID of the document to read"),
+) -> str:
+    return _document_for_tool(document_id)
+
+
+@mcp.tool(
     name="edit_document",
-    description="Edit a document",
+    description=(
+        "Edit a document by replacing every occurrence of old_content with new_content. "
+        "old_content must match the document text exactly, including whitespace."
+    ),
 )
 def edit_document(
     document_id: str = Field(description="The ID of the document to edit"),
-    old_content: str = Field(description="The old text to replace in the document"),
-    new_content: str = Field(description="The new text to insert into the document"),
-) -> None:
-    if document_id not in documents_db:
-        raise ValueError(f"Document {document_id} not found")
+    old_content: str = Field(description="The exact text to replace in the document"),
+    new_content: str = Field(description="The text to insert in place of old_content"),
+) -> str:
+    content = _document_for_tool(document_id)
 
-    documents_db[document_id] = new_content
+    if not old_content:
+        raise ToolError("old_content cannot be empty")
+
+    occurrences = content.count(old_content)
+    if occurrences == 0:
+        raise ToolError(f"Text not found in document {document_id}")
+
+    documents_db[document_id] = content.replace(old_content, new_content)
+    return f"Replaced {occurrences} occurrence(s) in {document_id}"
 
 
 @mcp.resource(
