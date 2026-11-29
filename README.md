@@ -72,3 +72,6 @@ tests/           pytest suite for the server and the chat loop
 
 ## Context
 Study project for learning MCP. The documents live in an in-memory dictionary in `mcp_server.py`, so edits are lost when the server stops.
+
+## License
+[MIT](LICENSE)
