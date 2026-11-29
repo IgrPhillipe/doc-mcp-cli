@@ -7,7 +7,7 @@ from prompt_toolkit.history import InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.styles import Style
 
-from core.cli_chat import CliChat
+from core.cli_chat import CliChat, CommandError
 
 
 class CommandAutoSuggest(AutoSuggest):
@@ -26,8 +26,8 @@ class CommandAutoSuggest(AutoSuggest):
         if len(parts) == 1:
             cmd = parts[0]
 
-            if cmd in self.prompt_dict:
-                prompt = self.prompt_dict[cmd]
+            prompt = self.prompt_dict.get(cmd)
+            if prompt and prompt.arguments:
                 return Suggestion(f" {prompt.arguments[0].name}")
 
         return None
@@ -84,25 +84,23 @@ class UnifiedCompleter(Completer):
                 cmd = parts[0]
 
                 if cmd in self.prompt_dict:
-                    for id in self.resources:
+                    for resource_id in self.resources:
                         yield Completion(
-                            id,
+                            resource_id,
                             start_position=0,
-                            display=id,
+                            display=resource_id,
                         )
                 return
 
             if len(parts) >= 2:
                 doc_prefix = parts[-1]
 
-                for resource in self.resources:
-                    if "id" in resource and resource["id"].lower().startswith(
-                        doc_prefix.lower()
-                    ):
+                for resource_id in self.resources:
+                    if resource_id.lower().startswith(doc_prefix.lower()):
                         yield Completion(
-                            resource["id"],
+                            resource_id,
                             start_position=-len(doc_prefix),
-                            display=resource["id"],
+                            display=resource_id,
                         )
                 return
 
@@ -149,11 +147,7 @@ class CliApp:
                     buffer.start_completion(select_first=False)
                 elif len(parts) == 2:
                     arg = parts[1]
-                    if (
-                        "doc" in arg.lower()
-                        or "file" in arg.lower()
-                        or "id" in arg.lower()
-                    ):
+                    if "doc" in arg.lower() or "file" in arg.lower() or "id" in arg.lower():
                         buffer.start_completion(select_first=False)
 
         self.history = InMemoryHistory()
@@ -203,5 +197,9 @@ class CliApp:
                 response = await self.agent.run(user_input)
                 print(f"\nResponse:\n{response}")
 
-            except KeyboardInterrupt:
+            except (KeyboardInterrupt, EOFError):
                 break
+            except CommandError as e:
+                print(e)
+            except Exception as e:
+                print(f"Error: {e}")
