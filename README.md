@@ -1,111 +1,54 @@
-# MCP Chat
+# Doc MCP CLI
 
-MCP Chat is a command-line interface application that enables interactive chat capabilities with AI models through the Anthropic API. The application supports document retrieval, command-based prompts, and extensible tool integrations via the MCP (Model Control Protocol) architecture.
+Command-line chat with Claude that reads and edits documents through a local Model Context Protocol (MCP) server. It shows MCP tools, resources and prompts working together in one small client and server.
 
-## Prerequisites
+## Features
+- Interactive terminal chat with Claude through the Anthropic API, with tool use handled in a loop
+- Local MCP server (`mcp_server.py`) that exposes `read_document` and `edit_document` tools over stdio
+- Document resources: `docs://documents` lists the IDs and `docs://documents/{document_id}` returns a document's contents
+- `@document_id` mentions pull a document's contents into the prompt, with Tab completion
+- `/format_document <document_id>` runs the server's prompt that rewrites a document in Markdown, with Tab completion
+- Extra MCP servers can be attached by passing their scripts as arguments to `main.py`
 
-- Python 3.9+
-- Anthropic API Key
+## Tech Stack
+- **Backend:** Python, Anthropic SDK, MCP Python SDK (FastMCP), prompt_toolkit, python-dotenv
+- **Tooling:** uv, Pyright
 
-## Setup
+## Getting Started
 
-### Step 1: Configure the environment variables
+### Prerequisites
+- Python 3.10 or later, uv
+- An Anthropic API key
 
-1. Create or edit the `.env` file in the project root and verify that the following variables are set correctly:
-
+### Installation
+```bash
+git clone git@github.com:IgrPhillipe/doc-mcp-cli.git
+cd doc-mcp-cli
+uv sync
 ```
-ANTHROPIC_API_KEY=""  # Enter your Anthropic API secret key
-```
 
-### Step 2: Install dependencies
-
-#### Option 1: Setup with uv (Recommended)
-
-[uv](https://github.com/astral-sh/uv) is a fast Python package installer and resolver.
-
-1. Install uv, if not already installed:
+Create a `.env` file in the project root:
 
 ```bash
-pip install uv
+ANTHROPIC_API_KEY=""  # your Anthropic API key
+CLAUDE_MODEL=""       # the Claude model ID to chat with
+USE_UV="1"            # optional: start the MCP server with uv instead of python
 ```
 
-2. Create and activate a virtual environment:
-
-```bash
-uv venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-```
-
-3. Install dependencies:
-
-```bash
-uv pip install -e .
-```
-
-4. Run the project
-
+### Running
 ```bash
 uv run main.py
 ```
 
-#### Option 2: Setup without uv
+To attach more MCP servers, pass their scripts as arguments: `uv run main.py other_server.py`.
 
-1. Create and activate a virtual environment:
-
-```bash
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+## Project Structure
+```text
+main.py          entry point: loads .env, starts the MCP clients and the CLI
+mcp_server.py    MCP server with the in-memory documents, tools, resources and prompts
+mcp_client.py    stdio MCP client used by the chat
+core/            chat loop, Claude wrapper, tool manager and prompt_toolkit CLI
 ```
 
-2. Install dependencies:
-
-```bash
-pip install anthropic python-dotenv prompt-toolkit "mcp[cli]==1.8.0"
-```
-
-3. Run the project
-
-```bash
-python main.py
-```
-
-## Usage
-
-### Basic Interaction
-
-Simply type your message and press Enter to chat with the model.
-
-### Document Retrieval
-
-Use the @ symbol followed by a document ID to include document content in your query:
-
-```
-> Tell me about @deposition.md
-```
-
-### Commands
-
-Use the / prefix to execute commands defined in the MCP server:
-
-```
-> /summarize deposition.md
-```
-
-Commands will auto-complete when you press Tab.
-
-## Development
-
-### Adding New Documents
-
-Edit the `mcp_server.py` file to add new documents to the `docs` dictionary.
-
-### Implementing MCP Features
-
-To fully implement the MCP features:
-
-1. Complete the TODOs in `mcp_server.py`
-2. Implement the missing functionality in `mcp_client.py`
-
-### Linting and Typing Check
-
-There are no lint or type checks implemented.
+## Context
+Study project for learning MCP. The documents live in an in-memory dictionary in `mcp_server.py`, so edits are lost when the server stops. A summarize prompt is still a TODO in the server.
