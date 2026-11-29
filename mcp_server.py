@@ -1,6 +1,8 @@
+from mcp import MCPError
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.server.mcpserver.prompts import base
+from mcp.server.mcpserver.prompts.base import Message, UserMessage
+from mcp_types import INVALID_PARAMS
 from pydantic import Field
 
 mcp = MCPServer("DocumentMCP", log_level="ERROR")
@@ -19,6 +21,13 @@ documents_db = {
 def _document_for_tool(document_id: str) -> str:
     if document_id not in documents_db:
         raise ToolError(f"Document {document_id} not found")
+
+    return documents_db[document_id]
+
+
+def _document_for_request(document_id: str) -> str:
+    if document_id not in documents_db:
+        raise MCPError(INVALID_PARAMS, f"Document {document_id} not found")
 
     return documents_db[document_id]
 
@@ -59,49 +68,47 @@ def edit_document(
 
 
 @mcp.resource(
-    uri="docs://documents",
+    "docs://documents",
     description="A list of all document IDs",
     mime_type="application/json",
 )
 def list_document_ids() -> list[str]:
-    return list[str](documents_db.keys())
+    return list(documents_db.keys())
 
 
 @mcp.resource(
-    uri="docs://documents/{document_id}",
+    "docs://documents/{document_id}",
     description="The contents of a particular document",
     mime_type="text/plain",
 )
 def get_document_content(document_id: str) -> str:
-    if document_id not in documents_db:
-        raise ValueError(f"Document {document_id} not found")
-
-    return documents_db[document_id]
+    return _document_for_request(document_id)
 
 
 @mcp.prompt(
     name="format_document",
-    description="Rewrites the contents of a document in markdown format",
+    description="Rewrites the contents of a document in Markdown format",
 )
 def format_document(
     document_id: str = Field(description="The ID of the document to format"),
-) -> list[base.Message]:
+) -> list[Message]:
+    _document_for_request(document_id)
+
     prompt = f"""
-                Your goal is to reformat a document to be written with markdown syntax.
+Your goal is to reformat a document to be written with Markdown syntax.
 
-                The id of the document you need to reformat is:
-                <document_id>
-                {document_id}
-                </document_id>
+The ID of the document you need to reformat is:
+<document_id>
+{document_id}
+</document_id>
 
-                Add in headers, bullet points, tables, etc as necessary. Feel free to add in structure.
-                Use the 'edit_document' tool to edit the document. After the document has been reformatted...
-            """
+Read the document with the 'read_document' tool first. Add headers, bullet points, tables
+and other structure where they help. Use the 'edit_document' tool to save the change, passing
+the full current text as old_content. After the document has been reformatted, reply with
+the new version and a one-sentence note on what changed.
+"""
 
-    return [base.UserMessage(content=prompt)]
-
-
-# TODO: Write a prompt to summarize a doc
+    return [UserMessage(content=prompt.strip())]
 
 
 if __name__ == "__main__":
