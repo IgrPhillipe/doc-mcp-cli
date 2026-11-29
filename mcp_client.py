@@ -1,100 +1,70 @@
-import asyncio
 import json
-import sys
-from contextlib import AsyncExitStack
 from typing import Any
 
-from mcp import ClientSession, StdioServerParameters, types
-from mcp.client.stdio import stdio_client
-from pydantic import AnyUrl
+from mcp import Client, StdioServerParameters, types
+from mcp.server.mcpserver import MCPServer
 
 
 class MCPClient:
-    def __init__(
-        self,
+    """Thin wrapper around `mcp.Client` with the calls the chat needs.
+
+    `server` is either a `StdioServerParameters` (the server runs as a subprocess)
+    or an `MCPServer` instance (connected in-process, used by the tests).
+    """
+
+    def __init__(self, server: StdioServerParameters | MCPServer):
+        self._server = server
+        self._client: Client | None = None
+
+    @classmethod
+    def stdio(
+        cls,
         command: str,
         args: list[str],
-        env: dict | None = None,
-    ):
-        self._command = command
-        self._args = args
-        self._env = env
-        self._session: ClientSession | None = None
-        self._exit_stack: AsyncExitStack = AsyncExitStack()
+        env: dict[str, str] | None = None,
+    ) -> "MCPClient":
+        return cls(StdioServerParameters(command=command, args=args, env=env))
 
-    async def connect(self):
-        server_params = StdioServerParameters(
-            command=self._command,
-            args=self._args,
-            env=self._env,
-        )
-        stdio_transport = await self._exit_stack.enter_async_context(
-            stdio_client(server_params)
-        )
-        _stdio, _write = stdio_transport
-        self._session = await self._exit_stack.enter_async_context(
-            ClientSession(_stdio, _write)
-        )
-        await self._session.initialize()
-
-    def session(self) -> ClientSession:
-        if self._session is None:
+    def client(self) -> Client:
+        if self._client is None:
             raise ConnectionError(
-                "Client session not initialized or cache not populated. Call connect_to_server first."
+                "MCP client is not connected. Use it as an async context manager."
             )
-        return self._session
+        return self._client
 
     async def list_tools(self) -> list[types.Tool]:
-        result = await self.session().list_tools()
+        result = await self.client().list_tools()
         return result.tools
 
-    async def call_tool(
-        self, tool_name: str, tool_input: dict
-    ) -> types.CallToolResult | None:
-        return await self.session().call_tool(tool_name, tool_input)
+    async def call_tool(self, tool_name: str, tool_input: dict[str, Any]) -> types.CallToolResult:
+        return await self.client().call_tool(tool_name, tool_input)
 
     async def list_prompts(self) -> list[types.Prompt]:
-        result = await self.session().list_prompts()
+        result = await self.client().list_prompts()
         return result.prompts
 
-    async def get_prompt(self, prompt_name, args: dict[str, str]):
-        result = await self.session().get_prompt(prompt_name, args)
+    async def get_prompt(self, prompt_name: str, args: dict[str, str]) -> list[types.PromptMessage]:
+        result = await self.client().get_prompt(prompt_name, args)
         return result.messages
 
     async def read_resource(self, uri: str) -> Any:
-        result = await self.session().read_resource(AnyUrl(uri))
+        result = await self.client().read_resource(uri)
         resource = result.contents[0]
 
-        if isinstance(resource, types.TextResourceContents):
-            if resource.mimeType == "application/json":
-                return json.loads(resource.text)
+        if not isinstance(resource, types.TextResourceContents):
+            raise ValueError(f"Resource {uri} is not text")
 
-            return resource.text
+        if resource.mime_type == "application/json":
+            return json.loads(resource.text)
 
-    async def cleanup(self):
-        await self._exit_stack.aclose()
-        self._session = None
+        return resource.text
 
-    async def __aenter__(self):
-        await self.connect()
+    async def __aenter__(self) -> "MCPClient":
+        self._client = Client(self._server)
+        await self._client.__aenter__()
         return self
 
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
-        await self.cleanup()
-
-
-# For testing
-async def main():
-    async with MCPClient(
-        # If using Python without UV, update command to 'python' and remove "run" from args.
-        command="uv",
-        args=["run", "mcp_server.py"],
-    ) as _client:
-        result = await _client.list_tools()
-        print(result)
-
-
-if __name__ == "__main__":
-    if sys.platform == "win32":
-        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-    asyncio.run(main())
+    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+        if self._client is not None:
+            await self._client.__aexit__(exc_type, exc_val, exc_tb)
+            self._client = None

@@ -1,107 +1,81 @@
-import json
-from typing import Optional, Literal, List
-from mcp.types import CallToolResult, Tool, TextContent
+from anthropic.types import Message, ToolParam, ToolResultBlockParam
+from mcp.types import TextContent
+
 from mcp_client import MCPClient
-from anthropic.types import Message, ToolResultBlockParam
 
 
 class ToolManager:
     @classmethod
-    async def get_all_tools(cls, clients: dict[str, MCPClient]) -> list[Tool]:
-        """Gets all tools from the provided clients."""
-        tools = []
+    async def get_all_tools(cls, clients: dict[str, MCPClient]) -> list[ToolParam]:
+        """Gets all tools from the provided clients in the Anthropic tool format."""
+        tools: list[ToolParam] = []
         for client in clients.values():
-            tool_models = await client.list_tools()
-            tools += [
-                {
-                    "name": t.name,
-                    "description": t.description,
-                    "input_schema": t.inputSchema,
-                }
-                for t in tool_models
-            ]
+            for tool in await client.list_tools():
+                tools.append(
+                    {
+                        "name": tool.name,
+                        "description": tool.description or "",
+                        "input_schema": tool.input_schema,
+                    }
+                )
         return tools
 
     @classmethod
     async def _find_client_with_tool(
         cls, clients: list[MCPClient], tool_name: str
-    ) -> Optional[MCPClient]:
+    ) -> MCPClient | None:
         """Finds the first client that has the specified tool."""
         for client in clients:
             tools = await client.list_tools()
-            tool = next((t for t in tools if t.name == tool_name), None)
-            if tool:
+            if any(tool.name == tool_name for tool in tools):
                 return client
         return None
 
     @classmethod
     def _build_tool_result_part(
-        cls,
-        tool_use_id: str,
-        text: str,
-        status: Literal["success"] | Literal["error"],
+        cls, tool_use_id: str, text: str, is_error: bool
     ) -> ToolResultBlockParam:
-        """Builds a tool result part dictionary."""
         return {
             "tool_use_id": tool_use_id,
             "type": "tool_result",
             "content": text,
-            "is_error": status == "error",
+            "is_error": is_error,
         }
 
     @classmethod
     async def execute_tool_requests(
         cls, clients: dict[str, MCPClient], message: Message
-    ) -> List[ToolResultBlockParam]:
-        """Executes a list of tool requests against the provided clients."""
-        tool_requests = [
-            block for block in message.content if block.type == "tool_use"
-        ]
+    ) -> list[ToolResultBlockParam]:
+        """Runs every tool_use block in the message and returns one tool_result per block."""
+        tool_requests = [block for block in message.content if block.type == "tool_use"]
         tool_result_blocks: list[ToolResultBlockParam] = []
-        for tool_request in tool_requests:
-            tool_use_id = tool_request.id
-            tool_name = tool_request.name
-            tool_input = tool_request.input
 
-            client = await cls._find_client_with_tool(
-                list(clients.values()), tool_name
-            )
+        for tool_request in tool_requests:
+            client = await cls._find_client_with_tool(list(clients.values()), tool_request.name)
 
             if not client:
-                tool_result_part = cls._build_tool_result_part(
-                    tool_use_id, "Could not find that tool", "error"
+                tool_result_blocks.append(
+                    cls._build_tool_result_part(
+                        tool_request.id, f"Tool '{tool_request.name}' not found", is_error=True
+                    )
                 )
-                tool_result_blocks.append(tool_result_part)
                 continue
 
             try:
-                tool_output: CallToolResult | None = await client.call_tool(
-                    tool_name, tool_input
+                tool_output = await client.call_tool(tool_request.name, dict(tool_request.input))
+                text = "\n".join(
+                    item.text for item in tool_output.content if isinstance(item, TextContent)
                 )
-                items = []
-                if tool_output:
-                    items = tool_output.content
-                content_list = [
-                    item.text for item in items if isinstance(item, TextContent)
-                ]
-                content_json = json.dumps(content_list)
-                tool_result_part = cls._build_tool_result_part(
-                    tool_use_id,
-                    content_json,
-                    "error"
-                    if tool_output and tool_output.isError
-                    else "success",
+                result = cls._build_tool_result_part(
+                    tool_request.id, text, is_error=bool(tool_output.is_error)
                 )
             except Exception as e:
-                error_message = f"Error executing tool '{tool_name}': {e}"
-                print(error_message)
-                tool_result_part = cls._build_tool_result_part(
-                    tool_use_id,
-                    json.dumps({"error": error_message}),
-                    "error"
-                    if tool_output and tool_output.isError
-                    else "success",
+                result = cls._build_tool_result_part(
+                    tool_request.id,
+                    f"Error executing tool '{tool_request.name}': {e}",
+                    is_error=True,
                 )
 
-            tool_result_blocks.append(tool_result_part)
+            tool_result_blocks.append(result)
+
         return tool_result_blocks

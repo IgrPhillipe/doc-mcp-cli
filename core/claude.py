@@ -1,58 +1,37 @@
-from anthropic import Anthropic
-from anthropic.types import Message
+from anthropic import AsyncAnthropic
+from anthropic.types import Message, MessageParam, ToolParam
 
 
 class Claude:
-    def __init__(self, model: str):
-        self.client = Anthropic()
+    def __init__(self, model: str, client: AsyncAnthropic | None = None):
+        self.client = client or AsyncAnthropic()
         self.model = model
 
-    def add_user_message(self, messages: list, message):
-        user_message = {
-            "role": "user",
-            "content": message.content
-            if isinstance(message, Message)
-            else message,
-        }
-        messages.append(user_message)
+    def add_user_message(self, messages: list[MessageParam], message) -> None:
+        content = message.content if isinstance(message, Message) else message
+        messages.append({"role": "user", "content": content})
 
-    def add_assistant_message(self, messages: list, message):
-        assistant_message = {
-            "role": "assistant",
-            "content": message.content
-            if isinstance(message, Message)
-            else message,
-        }
-        messages.append(assistant_message)
+    def add_assistant_message(self, messages: list[MessageParam], message) -> None:
+        # Pass the content blocks back unchanged so thinking and tool_use
+        # blocks stay valid on the next request.
+        content = message.content if isinstance(message, Message) else message
+        messages.append({"role": "assistant", "content": content})
 
-    def text_from_message(self, message: Message):
-        return "\n".join(
-            [block.text for block in message.content if block.type == "text"]
-        )
+    def text_from_message(self, message: Message) -> str:
+        return "\n".join(block.text for block in message.content if block.type == "text")
 
-    def chat(
+    async def chat(
         self,
-        messages,
-        system=None,
-        temperature=1.0,
-        stop_sequences=[],
-        tools=None,
-        thinking=False,
-        thinking_budget=1024,
+        messages: list[MessageParam],
+        system: str | None = None,
+        tools: list[ToolParam] | None = None,
+        max_tokens: int = 16000,
     ) -> Message:
         params = {
             "model": self.model,
-            "max_tokens": 8000,
+            "max_tokens": max_tokens,
             "messages": messages,
-            "temperature": temperature,
-            "stop_sequences": stop_sequences,
         }
-
-        if thinking:
-            params["thinking"] = {
-                "type": "enabled",
-                "budget_tokens": thinking_budget,
-            }
 
         if tools:
             params["tools"] = tools
@@ -60,5 +39,4 @@ class Claude:
         if system:
             params["system"] = system
 
-        message = self.client.messages.create(**params)
-        return message
+        return await self.client.messages.create(**params)
