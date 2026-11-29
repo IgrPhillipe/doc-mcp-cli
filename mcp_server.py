@@ -111,5 +111,29 @@ the new version and a one-sentence note on what changed.
     return [UserMessage(content=prompt.strip())]
 
 
+@mcp.prompt(
+    name="summarize_document",
+    description="Summarizes the contents of a document",
+)
+def summarize_document(
+    document_id: str = Field(description="The ID of the document to summarize"),
+) -> list[Message]:
+    content = _document_for_request(document_id)
+
+    prompt = f"""
+Summarize the document below for a reader who has not seen it.
+
+<document id="{document_id}">
+{content}
+</document>
+
+Start with a one-sentence overview, then list the key points as short bullets.
+Keep the summary shorter than the document and do not add facts that are not in it.
+Do not edit the document.
+"""
+
+    return [UserMessage(content=prompt.strip())]
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")
