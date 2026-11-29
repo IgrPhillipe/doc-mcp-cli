@@ -1,7 +1,7 @@
 [project]
-name = "app"
+name = "doc-mcp-cli"
 version = "0.1.0"
-description = "Add your description here"
+description = "Terminal chat with Claude that reads, edits and formats documents through a local MCP server"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
