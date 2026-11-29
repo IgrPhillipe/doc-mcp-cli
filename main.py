@@ -1,52 +1,45 @@
 import asyncio
-import sys
 import os
-from dotenv import load_dotenv
+import sys
 from contextlib import AsyncExitStack
 
-from mcp_client import MCPClient
+from dotenv import load_dotenv
+
 from core.claude import Claude
-
-from core.cli_chat import CliChat
 from core.cli import CliApp
-
-load_dotenv()
-
-# Anthropic Config
-claude_model = os.getenv("CLAUDE_MODEL", "")
-anthropic_api_key = os.getenv("ANTHROPIC_API_KEY", "")
+from core.cli_chat import CliChat
+from mcp_client import MCPClient
 
 
-assert claude_model, "Error: CLAUDE_MODEL cannot be empty. Update .env"
-assert anthropic_api_key, (
-    "Error: ANTHROPIC_API_KEY cannot be empty. Update .env"
-)
+def load_config() -> str:
+    load_dotenv()
+
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        sys.exit("Error: ANTHROPIC_API_KEY is not set. Copy .env.example to .env and fill it in.")
+
+    claude_model = os.getenv("CLAUDE_MODEL", "")
+    if not claude_model:
+        sys.exit("Error: CLAUDE_MODEL is not set. Copy .env.example to .env and fill it in.")
+
+    return claude_model
 
 
-async def main():
+async def main(claude_model: str, server_scripts: list[str]) -> None:
     claude_service = Claude(model=claude_model)
-
-    server_scripts = sys.argv[1:]
-    clients = {}
 
     command, args = (
         ("uv", ["run", "mcp_server.py"])
         if os.getenv("USE_UV", "0") == "1"
-        else ("python", ["mcp_server.py"])
+        else (sys.executable, ["mcp_server.py"])
     )
 
     async with AsyncExitStack() as stack:
-        doc_client = await stack.enter_async_context(
-            MCPClient.stdio(command, args)
-        )
-        clients["doc_client"] = doc_client
+        doc_client = await stack.enter_async_context(MCPClient.stdio(command, args))
+        clients = {"doc_client": doc_client}
 
         for i, server_script in enumerate(server_scripts):
-            client_id = f"client_{i}_{server_script}"
-            client = await stack.enter_async_context(
-                MCPClient.stdio("uv", ["run", server_script])
-            )
-            clients[client_id] = client
+            client = await stack.enter_async_context(MCPClient.stdio("uv", ["run", server_script]))
+            clients[f"client_{i}_{server_script}"] = client
 
         chat = CliChat(
             doc_client=doc_client,
@@ -60,6 +53,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    if sys.platform == "win32":
-        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-    asyncio.run(main())
+    asyncio.run(main(load_config(), sys.argv[1:]))
