@@ -37,14 +37,14 @@ async def main():
 
     async with AsyncExitStack() as stack:
         doc_client = await stack.enter_async_context(
-            MCPClient(command=command, args=args)
+            MCPClient.stdio(command, args)
         )
         clients["doc_client"] = doc_client
 
         for i, server_script in enumerate(server_scripts):
             client_id = f"client_{i}_{server_script}"
             client = await stack.enter_async_context(
-                MCPClient(command="uv", args=["run", server_script])
+                MCPClient.stdio("uv", ["run", server_script])
             )
             clients[client_id] = client
 
